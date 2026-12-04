@@ -135,3 +135,27 @@ export async function waitUntilClosed(ctx: BrowserContext, maxMinutes = 90): Pro
     new Promise<void>((resolve) => setTimeout(resolve, maxMinutes * 60_000)),
   ]);
 }
+
+/**
+ * Cek diam-diam (headless, tanpa mengisi apa pun) apakah laporan tanggal itu sudah terkirim di portal,
+ * termasuk yang dikirim manual dari HP atau web.
+ */
+export async function portalStatus(date: string): Promise<"submitted" | "open" | "login-required" | "unknown"> {
+  const ctx = await openBrowser({ headless: true });
+  try {
+    const page = ctx.pages()[0] ?? (await ctx.newPage());
+    await page.goto(monevUrl(date), { waitUntil: "domcontentloaded" });
+    await page.waitForLoadState("networkidle").catch(() => {});
+    await page.waitForTimeout(2000);
+    if (/account\.kemnaker|login|auth/i.test(page.url())) return "login-required";
+    if (page.url().includes("view=detail")) return "submitted";
+    const status = await dayStatus(page, date);
+    if (/menunggu|disetujui|ditolak/i.test(status)) return "submitted";
+    if (await page.locator("textarea:visible").count()) return "open";
+    return "unknown";
+  } catch {
+    return "unknown";
+  } finally {
+    await ctx.close();
+  }
+}

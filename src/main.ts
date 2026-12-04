@@ -9,7 +9,7 @@ import { windowsLocation } from "./location.js";
 import * as ui from "./ui.js";
 import { notify } from "./notify.js";
 import { closeConfirm, dayOffReply, htmlEscape, sendConfirm, telegramReady, waitConfirm } from "./telegram.js";
-import { fillForm, monevUrl, openBrowser, submitForm, waitUntilClosed } from "./portal.js";
+import { fillForm, monevUrl, openBrowser, portalStatus, submitForm, waitUntilClosed } from "./portal.js";
 
 const args = process.argv.slice(2);
 const flag = (name: string) => args.includes(name);
@@ -74,6 +74,12 @@ async function pickAutoDate(): Promise<string | null> {
     if (!isWorkday(d) || !needsPrompt(d)) continue;
     const activity = await collect(d);
     if (dayOffReply(activity.replies) || isEmpty(activity)) continue;
+    // Sudah dikirim manual (HP/web)? Catat sebagai selesai dan jangan tanya lagi.
+    if (await portalStatus(d) === "submitted") {
+      writeMarker("submitted", d);
+      console.log(`[auto] ${d} ternyata sudah terkirim di portal, ditandai selesai.`);
+      continue;
+    }
     console.log(`[auto] ${d === today ? "hari ini" : "susulan"}: ${d}`);
     return d;
   }
