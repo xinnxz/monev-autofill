@@ -61,7 +61,9 @@ function render(a: Activity): string {
   if (a.replies.length) parts.push("## Jawaban peserta di Telegram (\"hari ini ngapain?\")", ...a.replies.map((r) => `- ${r}`));
   if (a.claude.length) parts.push(
     "## Pertanyaan peserta ke asisten AI (Claude Code) hari itu",
-    "Ini topik yang sedang dipelajari atau sedang menjadi kendala, BUKAN bukti pekerjaan selesai. Pakai terutama untuk kolom pembelajaran dan kendala; jangan menyebut nama asisten AI-nya.",
+    "Ini gambaran paling lengkap tentang apa yang peserta kerjakan sepanjang hari (setup, debugging, analisis, persiapan diskusi). " +
+    "Pakai untuk SEMUA kolom, termasuk uraian aktivitas: rangkum menjadi beberapa kegiatan utama hari itu, dan jangan hanya menulis isi commit. " +
+    "Tulis sebagai kegiatan yang dikerjakan/dicoba/dianalisis, jangan klaim selesai kalau tidak ada buktinya. Jangan menyebut nama asisten AI-nya.",
     ...a.claude.map((q) => `- ${q}`));
   if (a.manual.trim()) parts.push("## Catatan manual peserta", a.manual.trim());
   return parts.join("\n");
