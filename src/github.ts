@@ -18,13 +18,14 @@ interface GhEvent {
   payload: Record<string, any>;
 }
 
+/** Token dari .env, atau dari gh untuk akun GITHUB_USER (tanpa perlu memindah akun aktif gh). */
 function token(): string | undefined {
   if (config.github.token) return config.github.token;
-  try {
-    return execFileSync("gh", ["auth", "token"], { encoding: "utf8" }).trim() || undefined;
-  } catch {
-    return undefined;
-  }
+  const tryGh = (args: string[]) => {
+    try { return execFileSync("gh", args, { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim() || undefined; }
+    catch { return undefined; }
+  };
+  return (config.github.user && tryGh(["auth", "token", "--user", config.github.user])) || tryGh(["auth", "token"]);
 }
 
 async function api<T>(tok: string, path: string): Promise<T> {
