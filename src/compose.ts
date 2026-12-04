@@ -25,6 +25,10 @@ function lengthRule(): string {
   switch ((process.env.LENGTH ?? "sedang").trim().toLowerCase()) {
     case "pendek": return "tiap kolom sekitar 120 sampai 250 karakter, cukup 2–3 kalimat, pilih yang paling penting.";
     case "panjang": return "tiap kolom sekitar 500 sampai 900 karakter, 5–8 kalimat, uraikan tiap aktivitas, apa yang dipelajari, dan bagaimana kendalanya ditangani.";
+    case "lengkap": return "tiap kolom sekitar 1000 sampai 1600 karakter, 8–12 kalimat dalam satu paragraf. " +
+      "Uraian aktivitas: urutkan kegiatan dari pagi sampai sore, sebut tiap pekerjaan beserta alat/teknologi, tujuan, dan hasilnya. " +
+      "Pembelajaran: jelaskan tiap hal yang dipelajari, kenapa penting, dan bagaimana diterapkan. " +
+      "Kendala: jelaskan tiap kendala, penyebabnya, langkah penanganannya, dan status terakhirnya.";
     default: return "tiap kolom sekitar 300 sampai 500 karakter, 3–5 kalimat, sebutkan beberapa aktivitas utama dengan sedikit detail.";
   }
 }
