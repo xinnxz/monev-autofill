@@ -9,7 +9,7 @@ import { config } from "./config.js";
  * (bukan jawaban Claude), dipotong pendek, dan rahasia disamarkan sebelum dikirim ke Gemini.
  */
 
-const MAX_PROMPTS = 15;
+const MAX_PROMPTS = 30;
 const MAX_CHARS = 200;
 
 const SECRET_PATTERNS: RegExp[] = [
@@ -81,21 +81,24 @@ export function claudeCodePrompts(date: string): string[] {
       // Lewati file yang tidak tersentuh sejak tanggal itu.
       if (wib.format(fs.statSync(p).mtime) < date) continue;
       const fromFile: { ts: string; text: string }[] = [];
-      let excluded = false;
+      let title = "";
       for (const line of fs.readFileSync(p, "utf8").split("\n")) {
+        if (line.includes('"custom-title"') || line.includes('"customTitle"')) {
+          try { const e = JSON.parse(line); title = e.customTitle ?? e.title ?? title; } catch { /* abaikan */ }
+          continue;
+        }
         if (!line.includes('"type":"user"')) continue;
         let entry: any;
         try { entry = JSON.parse(line); } catch { continue; }
         const text = promptText(entry);
-        if (!text) continue;
-        // Satu sesi dibuang utuh kalau ada pertanyaan yang cocok pola pengecualian:
-        // obrolan di luar pekerjaan biasanya satu sesi penuh, bukan satu pesan.
-        if (exclude?.test(text)) { excluded = true; break; }
+        // Pesan yang cocok pola pengecualian dibuang satu per satu, bukan seluruh sesi.
+        if (!text || exclude?.test(text)) continue;
         if (entry.timestamp && wib.format(new Date(entry.timestamp)) === date) {
           fromFile.push({ ts: entry.timestamp, text });
         }
       }
-      if (!excluded) found.push(...fromFile);
+      // Sesi yang JUDULNYA cocok pola pengecualian (misal "Automation monev") dibuang utuh.
+      if (!(exclude && title && exclude.test(title))) found.push(...fromFile);
     }
   }
 
