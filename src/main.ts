@@ -14,7 +14,9 @@ import { fillForm, monevUrl, openBrowser, submitForm, waitUntilClosed } from "./
 const args = process.argv.slice(2);
 const flag = (name: string) => args.includes(name);
 const dateIdx = args.indexOf("--date");
-const date = dateIdx >= 0 && args[dateIdx + 1] ? args[dateIdx + 1] : todayWib();
+const explicitDate = dateIdx >= 0 && args[dateIdx + 1] ? args[dateIdx + 1] : null;
+// Di mode --auto tanggalnya dipilih otomatis (hari ini, atau hari kerja sebelumnya yang terlewat).
+let date = explicitDate ?? todayWib();
 
 /**
  * Mode --auto (dipicu Task Scheduler saat login, buka kunci, Wi-Fi tersambung, dan tiap 30 menit):
@@ -22,55 +24,71 @@ const date = dateIdx >= 0 && args[dateIdx + 1] ? args[dateIdx + 1] : todayWib();
  * form dibuka sekali; kalau belum dikirim, dibuka lagi paling cepat AUTO_REOPEN_HOURS kemudian.
  */
 const auto = flag("--auto");
-const markerPath = path.join(config.draftsDir, `${date}.status.json`);
 type Marker = { result: string; at: number };
+const markerPath = (d: string) => path.join(config.draftsDir, `${d}.status.json`);
 
-function readMarker(): Marker | null {
-  try { return JSON.parse(fs.readFileSync(markerPath, "utf8")); } catch { return null; }
+function readMarker(d = date): Marker | null {
+  try { return JSON.parse(fs.readFileSync(markerPath(d), "utf8")); } catch { return null; }
 }
-function writeMarker(result: string) {
+function writeMarker(result: string, d = date) {
   fs.mkdirSync(config.draftsDir, { recursive: true });
-  fs.writeFileSync(markerPath, JSON.stringify({ result, at: Date.now() }));
+  fs.writeFileSync(markerPath(d), JSON.stringify({ result, at: Date.now() }));
 }
 
-async function autoGate(): Promise<boolean> {
-  const hour = Number(new Intl.DateTimeFormat("en-GB", { hour: "2-digit", hourCycle: "h23", timeZone: "Asia/Jakarta" }).format(new Date()));
-  const start = Number(process.env.AUTO_START_HOUR ?? 15);
-  if (hour < start) { console.log(`[auto] ${hour}.00 < ${start}.00, belum waktunya.`); return false; }
+const isWorkday = (d: string) => ![0, 6].includes(weekday(d)) && !config.offDays.has(d);
 
-  const m = readMarker();
+/** Hari kerja sebelum tanggal d (melewati Sabtu, Minggu, dan OFF_DAYS). */
+function previousWorkday(d: string): string {
+  const t = new Date(`${d}T12:00:00+07:00`);
+  do { t.setUTCDate(t.getUTCDate() - 1); } while (!isWorkday(t.toISOString().slice(0, 10)));
+  return t.toISOString().slice(0, 10);
+}
+
+/** Status tanggal d masih perlu ditanyakan? (belum dikirim/dibatalkan, dan tidak baru saja ditanyakan) */
+function needsPrompt(d: string): boolean {
+  const m = readMarker(d);
+  if (m && ["submitted", "declined", "holiday", "off", "notified-empty"].includes(m.result)) return false;
   const reopenMs = Number(process.env.AUTO_REOPEN_HOURS ?? 2) * 3_600_000;
-  // Setelah dikirim atau dibatalkan, jendela tidak muncul lagi hari itu.
-  if (m && ["submitted", "declined", "holiday", "off", "notified-empty"].includes(m.result)) {
-    console.log(`[auto] hari ini sudah selesai (${m.result}).`); return false;
-  }
-  if (m && Date.now() - m.at < reopenMs) { console.log(`[auto] baru dijalankan, tunggu.`); return false; }
-
-  try {
-    await fetch("https://monev.maganghub.kemnaker.go.id", { method: "HEAD", signal: AbortSignal.timeout(8000) });
-  } catch {
-    console.log("[auto] belum ada internet, coba lagi di pemicu berikutnya."); return false;
-  }
-  return true;
+  return !(m && Date.now() - m.at < reopenMs);
 }
 
 /**
- * --gate-only: dipanggil diam-diam oleh peluncur tersembunyi. Keluar dengan kode 10 kalau jendela
- * konfirmasi perlu dibuka (hari kerja, jamnya, ada internet, belum selesai, ada aktivitas), selain itu 0.
+ * Pilih tanggal untuk mode --auto:
+ * 1. Hari kerja sebelumnya kalau terlewat (laptop tidak menyala sampai tengah malam) — susulan,
+ *    berapa pun jamnya sekarang, dengan aktivitas tanggal itu sendiri.
+ * 2. Hari ini, mulai jam AUTO_START_HOUR (default 15).
+ * null = tidak ada yang perlu ditanyakan sekarang.
  */
-async function gateOnly(): Promise<number> {
-  const wd = weekday(date);
-  if (wd === 0 || wd === 6 || config.offDays.has(date)) return 0;
-  if (!(await autoGate())) return 0;
-  const activity = await collect(date);
-  if (dayOffReply(activity.replies)) return 0;
-  if (isEmpty(activity)) return 0;
-  return 10;
+async function pickAutoDate(): Promise<string | null> {
+  try {
+    await fetch("https://monev.maganghub.kemnaker.go.id", { method: "HEAD", signal: AbortSignal.timeout(8000) });
+  } catch {
+    console.log("[auto] belum ada internet, coba lagi di pemicu berikutnya."); return null;
+  }
+  const today = todayWib();
+  const hour = Number(new Intl.DateTimeFormat("en-GB", { hour: "2-digit", hourCycle: "h23", timeZone: "Asia/Jakarta" }).format(new Date()));
+  const start = Number(process.env.AUTO_START_HOUR ?? 15);
+  const candidates = [previousWorkday(today), ...(hour >= start ? [today] : [])];
+
+  for (const d of candidates) {
+    if (!isWorkday(d) || !needsPrompt(d)) continue;
+    const activity = await collect(d);
+    if (dayOffReply(activity.replies) || isEmpty(activity)) continue;
+    console.log(`[auto] ${d === today ? "hari ini" : "susulan"}: ${d}`);
+    return d;
+  }
+  console.log("[auto] tidak ada laporan yang perlu ditanyakan sekarang.");
+  return null;
 }
 
 async function main() {
-  if (flag("--gate-only")) { process.exitCode = await gateOnly(); return; }
-  if (auto && !(await autoGate())) return;
+  // --gate-only: dipanggil diam-diam oleh peluncur; kode 10 = buka jendela konfirmasi.
+  if (flag("--gate-only")) { process.exitCode = (await pickAutoDate()) ? 10 : 0; return; }
+  if (auto && !explicitDate) {
+    const picked = await pickAutoDate();
+    if (!picked) return;
+    date = picked;
+  }
   // Tandai sudah dimunculkan supaya pemicu berikutnya tidak membuka jendela lagi dalam 2 jam.
   if (auto) writeMarker("prompted");
 
