@@ -45,7 +45,7 @@ function gitCommits(date: string): Activity["commits"] {
     let raw = "";
     try {
       raw = execFileSync("git", [
-        "-C", repo, "log", "--all", "--no-merges",
+        "-C", repo, "log", "--branches", "--remotes", "--tags", "--no-merges",
         `--author=${config.gitAuthor}`,
         `--since=${date} 00:00:00 +0700`, `--until=${date} 23:59:59 +0700`,
         `--pretty=format:%H%x1f%s%x1f%b${SEP}`,
